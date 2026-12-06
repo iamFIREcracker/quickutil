@@ -235,6 +235,10 @@ minimize or maximize things respectively.
 Mixed usage of COLLECT!/APPEND!/ADJOIN!, SUM!, MULTIPLY!, COUNT!, MINIMIZE! and
 MAXIMIZE! is not supported.
 
+`body` must reference at least one of these symbols, or LOOPING signals an
+error at macroexpansion time.  Only `body` itself is examined: references
+inside nested LOOPING forms, or produced by macro expansion, do not count.
+
 Examples:
 
   (looping
@@ -403,6 +407,10 @@ E.g. COLLECT! is compatible with APPEND!, but not with SUM!"
   (defmacro looping (&body body)
     %%DOC
     (let1 keywords (remove-duplicates (%extract-reduce-keywords body))
+      (unless keywords
+        (error "LOOPING body references none of ~{~A~^, ~}; ~
+                nested LOOPING forms and macro expansions are not examined."
+               *looping-reduce-keywords*))
       (%assert-compatible-reduce-keywords keywords)
       (with-gensyms (short-circuit-tag result result-aux last seen)
         (let1 labels (mapcar (lambda (k) (%expand-keyword-into-label k result result-aux last seen short-circuit-tag)) keywords)

@@ -53,3 +53,19 @@
   (is (equal nil (looping (dolist (p '(() (a b) (c))) (minimize! p :key #'length)))))
   (is (equal nil (looping (dolist (p '((a) (b c) ())) (maximize! p :key (lambda (p) (if p 0 1)))))))
   (is (equal '(a b) (looping (dolist (p '(() (a b) (c))) (maximize! p :key #'length))))))
+
+(defun looping-expansion-error-message (form)
+  "Return the report of the error signaled by macroexpanding FORM, or NIL if
+the expansion succeeds."
+  (handler-case (progn (macroexpand-1 form) nil)
+    (error (e) (princ-to-string e))))
+
+(test looping-without-reduce-keyword
+  "A body that references no reduce keyword must signal an error that says so."
+  (dolist (form '((looping)
+                  (looping (print 1))
+                  (looping (looping (collect! 1)))))
+    (let ((message (looping-expansion-error-message form)))
+      (is (and message (search "LOOPING body references none of" message))
+          "~S signaled ~S" form message)))
+  (is (null (looping-expansion-error-message '(looping (collect! 1))))))
