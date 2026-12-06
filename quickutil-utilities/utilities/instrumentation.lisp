@@ -73,15 +73,27 @@ Returns the first arg."
   %%%)
 
 (defutil dbgl (:version (1 . 0)
-               :depends-on (dbg)
                :category printing)
-  "Print `args`, labeled, separated by a newline, and followed by a final
-newline.  Returns the last arg. labeled and readably."
+  "Print each of `args` on its own line, labeled with its source form, then
+print an empty line.  Values are printed readably (with PRIN1), so the string
+\"1\" is distinguishable from the number 1.  Returns no values.
+
+Example:
+
+    (let ((n 1) (s \"1\"))
+      (dbgl n s (+ n 2)))
+    >> N 1
+    >> S \"1\"
+    >> (+ N 2) 3
+    >>
+"
   #>%%%>
   (defmacro dbgl (&rest args)
     %%DOC
-    `(prog1
-       (progn ,@(mapcar (lambda (arg) `(dbg ',arg ,arg)) args))
+    `(progn
+       ,@(mapcar (lambda (arg) `(format t "~A ~S~%" ,(prin1-to-string arg) ,arg))
+                 args)
        (terpri)
-       (finish-output)))
+       (finish-output)
+       (values)))
   %%%)
