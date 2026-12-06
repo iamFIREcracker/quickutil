@@ -717,35 +717,54 @@ Notes:
 (defutil when-not-seen (:version (1 . 0)
                         :depends-on (with-gensyms)
                         :category (language))
-  "Runs `body` if the LIST `key` created via `key-parts` is not found
-inside `seen`.
+  "Runs `body` if `key` is not found inside the hash table `seen`.
 
-If `body` runs, a new entry is added to `seen` to associate `cost` with `key`.
+`key` is the value of `key-parts` when exactly one is given, otherwise a LIST
+of the values of all `key-parts` (in which case `seen` needs an EQUAL or
+EQUALP test).
+
+If `body` runs, a new entry is added to `seen` to mark `key` as seen.
 
 Notes:
 - Inside `body`, the function FORGET can be used to remove the current key from `seen`.
-- `body` is wrapped inside a BLOCK named WHEN-NOT-SEEN-OR-BETTER.
+- `body` is wrapped inside a BLOCK named WHEN-NOT-SEEN.
 "
   #>%%%>
   (defmacro when-not-seen ((seen &rest key-parts) &body body)
    %%DOC
-   (with-gensyms (seen$ key$ existing-value)
-     `(let* ((,seen$ ,seen)
-             (,key$ (list ,@key-parts))
-             (,existing-value (gethash ,key$ ,seen$)))
-        (flet ((,(intern "FORGET") () (remhash ,key$ ,seen$)))
-          (when (null ,existing-value)
-            (setf (gethash ,key$ ,seen$) t)
-            (block when-not-seen
-              ,@body))))))
+   (let ((key (if (= (length key-parts) 1) (car key-parts) `(list ,@key-parts)))
+         (forget (intern "FORGET")))
+     (with-gensyms (seen$ key$)
+       `(let* ((,seen$ ,seen)
+               (,key$ ,key))
+          (flet ((,forget () (remhash ,key$ ,seen$)))
+            (declare (ignorable #',forget))
+            (unless (nth-value 1 (gethash ,key$ ,seen$))
+              (setf (gethash ,key$ ,seen$) t)
+              (block when-not-seen
+                ,@body)))))))
   %%%)
 
 
 (defutil when-not-seen-or-better (:version (1 . 0)
                                   :depends-on (with-gensyms)
                                   :category (language))
-  "Runs `body` if the LIST `key` created via `key-parts` is not found
-inside `seen` or if `cost` is `betterp` the value found.
+  "Runs `body` if `key` is not found inside the hash table `seen`, or if
+`cost` is `betterp` than the cost found there.
+
+`key` is the value of `key-parts` when exactly one is given, otherwise a LIST
+of the values of all `key-parts` (in which case `seen` needs an EQUAL or
+EQUALP test).
+
+`betterp` is called as (`betterp` new-cost old-cost).  A bare symbol is taken
+as a function name and is not evaluated, so `<` and `#'<` are equivalent; any
+other form is evaluated to produce the function, e.g. `(lambda (a b) ...)` or
+`(complement #'>=)`.  A function held in a variable must be wrapped in
+a non-symbol form, such as `(identity fn)`, because a bare `fn` is taken as
+a function name.
+
+`seen`, `betterp`, `cost` and `key-parts` are evaluated once each, in that
+order.
 
 If `body` runs, a new entry is added to `seen` to associate `cost` with `key`.
 
@@ -759,14 +778,20 @@ Notes:
   #>%%%>
   (defmacro when-not-seen-or-better ((seen betterp cost &rest key-parts) &body body)
    %%DOC
-   (with-gensyms (seen$ key$ existing-value)
-     `(let* ((,seen$ ,seen)
-             (,key$ (list ,@key-parts))
-             (,existing-value (gethash ,key$ ,seen$)))
-        (flet ((forget () (remhash ,key$ ,seen$)))
-          (when (or (null ,existing-value)
-                    (funcall #',betterp ,cost ,existing-value))
-            (setf (gethash ,key$ ,seen$) ,cost)
-            (block when-not-seen-or-better
-              ,@body))))))
+   (let ((key (if (= (length key-parts) 1) (car key-parts) `(list ,@key-parts)))
+         (betterp (if (symbolp betterp) `(function ,betterp) betterp))
+         (forget (intern "FORGET")))
+     (with-gensyms (seen$ betterp$ cost$ key$ existing-value existsp)
+       `(let* ((,seen$ ,seen)
+               (,betterp$ ,betterp)
+               (,cost$ ,cost)
+               (,key$ ,key))
+          (flet ((,forget () (remhash ,key$ ,seen$)))
+            (declare (ignorable #',forget))
+            (multiple-value-bind (,existing-value ,existsp) (gethash ,key$ ,seen$)
+              (when (or (not ,existsp)
+                        (funcall ,betterp$ ,cost$ ,existing-value))
+                (setf (gethash ,key$ ,seen$) ,cost$)
+                (block when-not-seen-or-better
+                  ,@body))))))))
   %%%)
