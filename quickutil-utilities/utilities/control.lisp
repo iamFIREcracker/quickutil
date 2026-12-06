@@ -45,6 +45,90 @@ lexical environmnet."
        ,@body))
   %%%)
 
+(defutil until-stable (:version (1 . 0)
+                       :depends-on (with-gensyms)
+                       :category (language control))
+  "Executes `body` repeatedly until two consecutive evaluations of `expression`
+are equivalent under `test` (EQL by default), and returns that final value.
+`expression` is evaluated once before the first iteration, and once after each
+execution of `body`; `body` therefore always runs at least once.
+
+The test is specified by placing `:test` and a function designator in front of
+`body`.
+
+Note: the previous value is retained by reference, not copied.  If
+`expression` returns the same object on every evaluation, and `body` mutates it
+in place, the loop terminates after the first iteration.
+
+Examples:
+
+    (until-stable (length queue)
+      (expand queue))
+
+    (until-stable (current-state machine) :test #'equal
+      (step-machine machine))
+"
+  #>%%%>
+  (defmacro until-stable (expression &body body)
+    %%DOC
+    (let ((test '#'eql))
+      (when (eq (first body) :test)
+        (setf test (second body)
+              body (cddr body)))
+      (with-gensyms (test$ previous current)
+        `(let* ((,test$ ,test)
+                (,previous ,expression)
+                (,current nil))
+           (loop
+             (progn ,@body)
+             (setf ,current ,expression)
+             (when (funcall ,test$ ,previous ,current)
+               (return ,current))
+             (setf ,previous ,current))))))
+  %%%)
+
+#+#:excluded (test test-until-stable-default-test
+                   (let ((n 0))
+                     (is (= (until-stable (min n 5) (incf n)) 5))
+                     ;; N reaches 5, then one more pass confirms the value is stable
+                     (is (= n 6))))
+
+#+#:excluded (test test-until-stable-runs-body-at-least-once
+                   (let ((runs 0))
+                     (is (= (until-stable 42 (incf runs)) 42))
+                     (is (= runs 1))))
+
+#+#:excluded (test test-until-stable-custom-test
+                   (let ((n 0))
+                     ;; fresh lists are never EQL, but they are EQUAL
+                     (is (equal (until-stable (list (min n 3)) :test #'equal (incf n))
+                                '(3))))
+                   (let ((x 1d0))
+                     (is (< (abs (- (until-stable x :test (lambda (a b) (< (abs (- a b)) 1d-12))
+                                      (setf x (/ (+ x (/ 2 x)) 2)))
+                                    (sqrt 2d0)))
+                            1d-12))))
+
+#+#:excluded (test test-until-stable-evaluates-test-once
+                   (let ((n 0)
+                         (evaluations 0))
+                     (until-stable (min n 5) :test (progn (incf evaluations) #'eql)
+                       (incf n))
+                     (is (= evaluations 1))))
+
+#+#:excluded (test test-until-stable-symbol-as-first-body-form
+                   (let ((n 0))
+                     (is (= (until-stable (min n 2) n (incf n)) 2))))
+
+#+#:excluded (test test-until-stable-retains-reference
+                   ;; documented pitfall: the same mutated object always compares EQL
+                   (let ((items (list 0))
+                         (runs 0))
+                     (until-stable items
+                       (incf runs)
+                       (push runs (cdr items)))
+                     (is (= runs 1))))
+
 (defutil while (:version (1 . 0)
                 :category (language control))
   "Executes `body` while `expression` is true."
@@ -54,6 +138,82 @@ lexical environmnet."
     `(loop while ,expression do
        ,@body))
   %%%)
+
+(defutil until-changed (:version (1 . 0)
+                        :depends-on (with-gensyms)
+                        :category (language control))
+  "Executes `body` repeatedly until `expression` evaluates to a value that is
+not equivalent under `test` (EQL by default) to its initial value, and returns
+that new value.  `expression` is evaluated once before the first iteration, and
+once after each execution of `body`; `body` therefore always runs at least
+once.
+
+The test is specified by placing `:test` and a function designator in front of
+`body`.
+
+Note: the initial value is retained by reference, not copied.  If `expression`
+returns the same object on every evaluation, and `body` mutates it in place,
+the loop never terminates.
+
+Examples:
+
+    (until-changed (position-of player)
+      (advance-clock))
+
+    (until-changed (current-state machine) :test #'equal
+      (step-machine machine))
+"
+  #>%%%>
+  (defmacro until-changed (expression &body body)
+    %%DOC
+    (let ((test '#'eql))
+      (when (eq (first body) :test)
+        (setf test (second body)
+              body (cddr body)))
+      (with-gensyms (test$ initial current)
+        `(let* ((,test$ ,test)
+                (,initial ,expression)
+                (,current nil))
+           (loop
+             (progn ,@body)
+             (setf ,current ,expression)
+             (unless (funcall ,test$ ,initial ,current)
+               (return ,current)))))))
+  %%%)
+
+#+#:excluded (test test-until-changed-default-test
+                   (let ((n 0))
+                     (is (= (until-changed (floor n 4) (incf n)) 1))
+                     (is (= n 4))))
+
+#+#:excluded (test test-until-changed-runs-body-at-least-once
+                   (let ((runs 0))
+                     (is (= (until-changed runs (incf runs)) 1))
+                     (is (= runs 1))))
+
+#+#:excluded (test test-until-changed-stops-at-first-different-value
+                   ;; 0 0 0 1: the loop stops at the first value that differs from 0
+                   (let ((samples (list 0 0 0 1 1 2)))
+                     (is (= (until-changed (first samples) (pop samples)) 1))
+                     (is (equal samples '(1 1 2)))))
+
+#+#:excluded (test test-until-changed-custom-test
+                   (let ((n 0))
+                     ;; fresh lists are never EQL, but they are EQUAL
+                     (is (equal (until-changed (list (floor n 4)) :test #'equal (incf n))
+                                '(1)))
+                     (is (= n 4))))
+
+#+#:excluded (test test-until-changed-evaluates-test-once
+                   (let ((n 0)
+                         (evaluations 0))
+                     (until-changed (floor n 4) :test (progn (incf evaluations) #'eql)
+                       (incf n))
+                     (is (= evaluations 1))))
+
+#+#:excluded (test test-until-changed-symbol-as-first-body-form
+                   (let ((n 0))
+                     (is (= (until-changed (floor n 2) n (incf n)) 1))))
 
 (defutil repeat (:version (1 . 0)
                  :category (language control))
