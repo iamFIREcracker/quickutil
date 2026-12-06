@@ -344,8 +344,12 @@ E.g. COLLECT! is compatible with APPEND!, but not with SUM!"
              (setf ,last (cdr ,last))))))
     (:method ((k (eql 'append!)) result result-aux last short-circuit-tag)
       `(,(intern "APPEND!") (item)
-         (setf ,result (append ,result item)
-               ,last (last item))
+         (let ((copy (copy-list item)))
+           (when copy
+             (if ,last
+               (setf (cdr ,last) copy)
+               (setf ,result copy))
+             (setf ,last (last copy))))
          item))
     (:method ((k (eql 'adjoin!)) result result-aux last short-circuit-tag)
       `(,(intern "ADJOIN!") (item &rest adjoin-args &key (test 'equal) &allow-other-keys)
