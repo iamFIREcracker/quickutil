@@ -38,3 +38,18 @@
 (test looping-append-returns-argument
   (let ((xs (list 1 2)))
     (looping (is (eq xs (append! xs))))))
+
+(test looping-minimize-maximize
+  (is (= 1 (looping (dolist (x '(3 1 2)) (minimize! x)))))
+  (is (= 3 (looping (dolist (x '(3 1 2)) (maximize! x)))))
+  (is (equal '(c) (looping (dolist (p '((a b) (c) (d e f))) (minimize! p :key #'length)))))
+  (is (equal '(d e f) (looping (dolist (p '((a b) (c) (d e f))) (maximize! p :key #'length)))))
+  (is (= 3 (looping (dolist (x '(3 1 2)) (minimize! x :predicate #'>)))))
+  (is (eq nil (looping (dolist (x '()) (minimize! x))))))
+
+(test looping-minimize-maximize-nil-item
+  "An item that is NIL must be compared like any other item."
+  (is (equal nil (looping (dolist (p '((a b) () (c))) (minimize! p :key #'length)))))
+  (is (equal nil (looping (dolist (p '(() (a b) (c))) (minimize! p :key #'length)))))
+  (is (equal nil (looping (dolist (p '((a) (b c) ())) (maximize! p :key (lambda (p) (if p 0 1)))))))
+  (is (equal '(a b) (looping (dolist (p '(() (a b) (c))) (maximize! p :key #'length))))))
