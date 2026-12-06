@@ -69,3 +69,8 @@ the expansion succeeds."
       (is (and message (search "LOOPING body references none of" message))
           "~S signaled ~S" form message)))
   (is (null (looping-expansion-error-message '(looping (collect! 1))))))
+
+(test looping-spr
+  "SPR! must work when only LOOPING, and what it depends on, is installed."
+  (is (string= "a1b" (looping (spr! "a") (spr! 1 "b"))))
+  (is (string= "0123" (looping (dotimes (i 4) (spr! i))))))

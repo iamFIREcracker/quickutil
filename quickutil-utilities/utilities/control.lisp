@@ -225,7 +225,7 @@ Examples:
   %%%)
 
 (defutil looping (:version (1 . 0)
-                  :depends-on (let1 aif with-gensyms)
+                  :depends-on (let1 aif with-gensyms spr)
                   :category (language misc))
   "Run `body` in an environment where the symbols COLLECT!, APPEND!, ADJOIN!,
 PUSH!, SUM!, MULTIPLY!, COUNT!, MINIMIZE!, MAXIMIZE!, ALWAYS!, NEVER!, THEREIS!, and SPR! are
