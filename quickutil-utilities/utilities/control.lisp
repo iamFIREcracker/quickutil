@@ -227,27 +227,74 @@ Examples:
 (defutil looping (:version (1 . 0)
                   :depends-on (let1 aif with-gensyms spr)
                   :category (language misc))
-  "Run `body` in an environment where the symbols COLLECT!, APPEND!, ADJOIN!,
-PUSH!, SUM!, MULTIPLY!, COUNT!, MINIMIZE!, MAXIMIZE!, ALWAYS!, NEVER!, THEREIS!, and SPR! are
-bound to functions that can be used to collect / append, sum, multiply, count,
-minimize or maximize things respectively.
+  "Run `body` with the accumulation operators below locally bound, and return
+the result they accumulate.  The values of the forms of `body` are discarded.
 
-GETHASH! is bound to a local macro: (GETHASH! key &optional default) is
-(GETHASH key table default), where `table` is a hash table LOOPING creates
-and returns.  It is a place, so SETF, INCF, PUSH, PUSHNEW, etc. all work on
-it.  The table is created by MAKE-HASH-TABLE, hence its test defaults to EQL;
-to pass other arguments, make the first form of `body` a :HASH-TABLE clause:
+Operators, each with the initial value of the result:
 
-  (looping (:hash-table :test 'equal :size 100) ...)
+  (COLLECT! item)                                          Initial value: NIL
+    Add `item` at the end of the result list.
 
-The arguments of the clause are evaluated.
+  (APPEND! list)                                           Initial value: NIL
+    Add the elements of `list` at the end of the result list.  `list` is
+    copied, never modified.  Returns `list`.
 
-Mixed usage of COLLECT!/APPEND!/ADJOIN!, SUM!, MULTIPLY!, COUNT!, MINIMIZE!,
-MAXIMIZE! and GETHASH! is not supported.
+  (ADJOIN! item &key (test 'equal) key)                    Initial value: NIL
+    Add `item` at the front of the result list unless it is already a
+    member, as by ADJOIN.  The default test is EQUAL, not ADJOIN's EQL.  The
+    result lists the items in reverse order of first occurrence.
 
-`body` must reference at least one of these symbols, or LOOPING signals an
-error at macroexpansion time.  Only `body` itself is examined: references
-inside nested LOOPING forms, or produced by macro expansion, do not count.
+  (PUSH! item)                                             Initial value: NIL
+    Add `item` at the front of the result list, so the result lists the
+    items in reverse order.
+
+  (SUM! number)                                              Initial value: 0
+  (MULTIPLY! number)                                         Initial value: 1
+    Add `number` to, or multiply it into, the result.
+
+  (COUNT! form)                                              Initial value: 0
+    Add 1 to the result when `form` is non-NIL.
+
+  (MINIMIZE! item &key (predicate '<) (key 'identity))     Initial value: NIL
+  (MAXIMIZE! item &key (predicate '>) (key 'identity))     Initial value: NIL
+    Make `item` the result when it is the first item, or when
+    (FUNCALL predicate (FUNCALL key item) best-key) is true.  The result is
+    the item, not its key; with the default predicates the earliest item
+    wins ties.  If never called, the result is NIL, which cannot be told
+    from a best item that is NIL.
+
+  (ALWAYS! form)                                             Initial value: T
+    When `form` is NIL, return NIL from LOOPING at once.
+
+  (NEVER! form)                                              Initial value: T
+    When `form` is non-NIL, return NIL from LOOPING at once.
+
+  (THEREIS! form)                                          Initial value: NIL
+    When `form` is non-NIL, return it from LOOPING at once.
+
+  (SPR! &rest args)                                       Initial value: \"\"
+    Append the printed representation of each of `args`, as by PRINC, to the
+    result string.
+
+  (GETHASH! key &optional default)           Initial value: (MAKE-HASH-TABLE)
+    A local macro, not a function: (GETHASH! key default) is
+    (GETHASH key table default), where `table` is the result.  It is a
+    place, so SETF, INCF, PUSH, PUSHNEW, etc. all work on it, and it returns
+    both values of GETHASH.  The table's test is EQL, as with
+    MAKE-HASH-TABLE; to pass other arguments, make the first form of `body`
+    a :HASH-TABLE clause, whose arguments are evaluated:
+
+      (looping (:hash-table :test 'equal :size 100) ...)
+
+    The clause is permitted only when `body` references GETHASH!.
+
+COLLECT! and APPEND! may be used together; every other operator must be the
+only one in `body`.  Combining others signals an error at macroexpansion
+time.
+
+`body` must reference at least one operator, or LOOPING signals an error at
+macroexpansion time.  Only `body` itself is examined: references inside
+nested LOOPING forms, or produced by macro expansion, do not count.
 
 Examples:
 
