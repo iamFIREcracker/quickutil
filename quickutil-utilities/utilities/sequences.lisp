@@ -158,13 +158,14 @@ defined by the equivalence relation `equiv`."
   %%%)
 
 (defutil doseq (:version (1 . 0)
-                :depends-on once-only
                 :category sequences)
-  "Executes `body` once for each element of `seq`, with `var` bound to the element.
-Then `result` is returned.
+  "Execute `body` once for each element of `seq`, a list or a vector, with `var`
+bound to the element.  Then return `result`; the value of `var` is unspecified
+when `result` is evaluated.  `body` is evaluated in an implicit block named
+NIL, and appears once in the expansion.
 
-Note: DOSEQ expands to a LOOP form, so `var` can either be a symbol, or a
-lambda-list.
+`var` is a LOOP destructuring pattern: either a symbol, or a tree of symbols
+that destructures each element, where NIL ignores the matching part.
 
 Examples:
 
@@ -173,28 +174,38 @@ Examples:
     >> 1 2 3 4
     => NIL
 
-    ;; Iterate a SEQUENCE
+    ;; Iterate a VECTOR
     (doseq (x #(1 2 3 4)) (prin1 x) (princ \" \"))
     >> 1 2 3 4
     => NIL
 
-    ;; Return form
-    (doseq (x '(1 2 3 4) 'ret-form) (prin1 x) (princ \" \"))
+    ;; Return a result
+    (doseq (x '(1 2 3 4) 'done) (prin1 x) (princ \" \"))
     >> 1 2 3 4
-    => RET-FORM
+    => DONE
 
-    ;; Iteration with structural binding
-    (doseq ((x _) '((1 a) (2 b) (3 c) (4 d)) 'ret-form) (prin1 x) (princ \" \"))
+    ;; Destructure each element
+    (doseq ((x nil) '((1 a) (2 b) (3 c) (4 d)) 'done) (prin1 x) (princ \" \"))
     >> 1 2 3 4
-    => RET-FORM
+    => DONE
 "
   #>%%%>
   (defmacro doseq ((var seq &optional (result nil result?)) &body body)
     %%DOC
-    (once-only (seq)
-      `(etypecase ,seq
-         (list (loop :for ,var :in ,seq :do ,@body ,@(when result? `(:finally (return ,result)))))
-         (sequence (loop :for ,var :across ,seq :do ,@body ,@(when result? `(:finally (return ,result))))))))
+    (let ((seq$ (gensym "SEQ"))
+          (list-p$ (gensym "LIST-P"))
+          (tail$ (gensym "TAIL"))
+          (index$ (gensym "INDEX")))
+      ;; A single LOOP serves both lists and vectors, so that BODY is expanded
+      ;; once: LIST-P selects between popping TAIL and indexing SEQ.
+      `(loop
+         :with ,seq$ := ,seq
+         :with ,list-p$ := (listp ,seq$)
+         :with ,tail$ := (and ,list-p$ ,seq$)
+         :for ,index$ :from 0 :below (length ,seq$)
+         :for ,var := (if ,list-p$ (pop ,tail$) (aref ,seq$ ,index$))
+         :do (progn ,@body)
+         ,@(when result? `(:finally (return ,result))))))
   %%%)
 
 (defutil doseqs (:version (1 . 0)

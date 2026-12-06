@@ -11,6 +11,7 @@
                              (:file "looping")
                              (:file "contents-array")
                              (:file "dogrid")
-                             (:file "doeseq"))))
+                             (:file "doeseq")
+                             (:file "doseq"))))
   :perform (asdf:test-op (o c)
              (uiop:symbol-call '#:quickutil-utilities.functional-test '#:run-tests)))
