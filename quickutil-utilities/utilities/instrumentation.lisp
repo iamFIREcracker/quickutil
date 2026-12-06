@@ -21,18 +21,26 @@ returns the result as the second value."
               :category instrumentation)
   "PRETTY-PRINT `form`.
 
-The macro utlimately expands into `form`; this makes it particularly convenient
+The macro ultimately expands into `form`; this makes it particularly convenient
 to wrap a reader macro expression with this macro, and see what it expands to
 without altering the original behavior.
 
 Examples:
 
 > (psx [oddp _])
-; (LAMBDA (&OPTIONAL _) (DECLARE (IGNORABLE _)) (ODDP _))
-#<FUNCTION (LAMBDA (&OPTIONAL _)) {B800F9678B}>
+; (LAMBDA (&OPTIONAL %1 &REST %&)
+;   (DECLARE (IGNORABLE %1 %&))
+;   (LET ((% %1) (_ %1))
+;     (DECLARE (IGNORABLE % _))
+;     (ODDP _)))
+#<FUNCTION (LAMBDA (&OPTIONAL %1 &REST %&)) {B800F9678B}>
 
 > (mapcar (psx [oddp _]) (list 1 2 3))
-; (LAMBDA (&OPTIONAL _) (DECLARE (IGNORABLE _)) (ODDP _))
+; (LAMBDA (&OPTIONAL %1 &REST %&)
+;   (DECLARE (IGNORABLE %1 %&))
+;   (LET ((% %1) (_ %1))
+;     (DECLARE (IGNORABLE % _))
+;     (ODDP _)))
 (T NIL T)
 "
   #>%%%>
