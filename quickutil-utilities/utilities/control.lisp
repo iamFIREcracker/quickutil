@@ -232,8 +232,18 @@ PUSH!, SUM!, MULTIPLY!, COUNT!, MINIMIZE!, MAXIMIZE!, ALWAYS!, NEVER!, THEREIS!,
 bound to functions that can be used to collect / append, sum, multiply, count,
 minimize or maximize things respectively.
 
-Mixed usage of COLLECT!/APPEND!/ADJOIN!, SUM!, MULTIPLY!, COUNT!, MINIMIZE! and
-MAXIMIZE! is not supported.
+GETHASH! is bound to a local macro: (GETHASH! key &optional default) is
+(GETHASH key table default), where `table` is a hash table LOOPING creates
+and returns.  It is a place, so SETF, INCF, PUSH, PUSHNEW, etc. all work on
+it.  The table is created by MAKE-HASH-TABLE, hence its test defaults to EQL;
+to pass other arguments, make the first form of `body` a :HASH-TABLE clause:
+
+  (looping (:hash-table :test 'equal :size 100) ...)
+
+The arguments of the clause are evaluated.
+
+Mixed usage of COLLECT!/APPEND!/ADJOIN!, SUM!, MULTIPLY!, COUNT!, MINIMIZE!,
+MAXIMIZE! and GETHASH! is not supported.
 
 `body` must reference at least one of these symbols, or LOOPING signals an
 error at macroexpansion time.  Only `body` itself is examined: references
@@ -266,6 +276,12 @@ Examples:
       (sum! i)
       (count! (oddp i))))
   ;; Signals an ERROR: Cannot use COUNT! together with SUM!
+
+  (looping (:hash-table :test 'equal)
+    (dolist (word '(\"a\" \"b\" \"a\"))
+      (incf (gethash! word 0))))
+  =>
+  #<HASH-TABLE :TEST EQUAL :COUNT 2> ; \"a\" => 2, \"b\" => 1
   "
   #>%%%>
   (defparameter *looping-reduce-keywords*  '(collect! append!
@@ -278,7 +294,8 @@ Examples:
                                              always!
                                              never!
                                              thereis!
-                                             spr!))
+                                             spr!
+                                             gethash!))
 
   (defun %extract-reduce-keywords (body)
     "Walk `body` and collect any symbol that matches any of the keywords inside
@@ -322,14 +339,18 @@ E.g. COLLECT! is compatible with APPEND!, but not with SUM!"
                (thereis! (aif (find 'thereis! rest :test-not 'eq)
                            (error "Cannot use ~A together with ~A" it k)))
                (spr! (aif (find 'spr! rest :test-not 'eq)
-                       (error "Cannot use ~A together with ~A" it k))))))
+                       (error "Cannot use ~A together with ~A" it k)))
+               (gethash! (aif (find 'gethash! rest :test-not 'eq)
+                           (error "Cannot use ~A together with ~A" it k))))))
       (loop for (k . rest) on keywords do (incompatible-keyword! k rest))))
 
-  (defun %initialize-result (keywords)
+  (defun %initialize-result (keywords hash-table-arguments)
     "Initialize the LOOPING return value
  E.g. when COLLECT!-ing, the initial value will be NIL; when SUM!-ing, the
- initial value will be 0"
+ initial value will be 0; when GETHASH!-ing, the initial value will be a hash
+ table made with `hash-table-arguments`"
     (ecase (car keywords)
+      (gethash! `(make-hash-table ,@hash-table-arguments))
       ((collect! append! adjoin! push! minimize! maximize!) nil)
       ((sum! count!) 0)
       (multiply! 1)
@@ -404,25 +425,42 @@ E.g. COLLECT! is compatible with APPEND!, but not with SUM!"
       `(,(intern "SPR!") (&rest args)
          (setf ,result (apply #'spr ,result args)))))
 
+  (defun %expand-gethash!-into-macro (result)
+    "Return the MACROLET binding of GETHASH!, which expands into a GETHASH of
+the hash table bound to `result`"
+    `(,(intern "GETHASH!") (key &optional default)
+       (list 'gethash key ',result default)))
+
   (defmacro looping (&body body)
     %%DOC
-    (let1 keywords (remove-duplicates (%extract-reduce-keywords body))
+    (let* ((hash-table-clause (and (consp (first body))
+                                   (eq (car (first body)) :hash-table)
+                                   (pop body)))
+           (keywords (remove-duplicates (%extract-reduce-keywords body))))
       (unless keywords
         (error "LOOPING body references none of ~{~A~^, ~}; ~
                 nested LOOPING forms and macro expansions are not examined."
                *looping-reduce-keywords*))
       (%assert-compatible-reduce-keywords keywords)
+      (when (and hash-table-clause (not (eq (car keywords) 'gethash!)))
+        (error "LOOPING clause ~S requires GETHASH!, but body references ~A."
+               hash-table-clause (car keywords)))
       (with-gensyms (short-circuit-tag result result-aux last seen)
-        (let1 labels (mapcar (lambda (k) (%expand-keyword-into-label k result result-aux last seen short-circuit-tag)) keywords)
-          `(let* ((,result ,(%initialize-result keywords))
+        (let* ((labels (mapcar (lambda (k) (%expand-keyword-into-label k result result-aux last seen short-circuit-tag))
+                               (remove 'gethash! keywords)))
+               (form `(labels (,@labels)
+                        (catch ',short-circuit-tag
+                          ,@body
+                          ,result))))
+          (when (member 'gethash! keywords)
+            (setf form `(macrolet (,(%expand-gethash!-into-macro result))
+                          ,form)))
+          `(let* ((,result ,(%initialize-result keywords (rest hash-table-clause)))
                   (,result-aux nil)
                   (,last nil)
                   (,seen nil))
              (declare (ignorable ,result-aux ,last ,seen))
-             (labels (,@labels)
-               (catch ',short-circuit-tag
-                 ,@body
-                 ,result)))))))
+             ,form)))))
   %%%)
 
 (defutil recursively (:version (1 . 0)

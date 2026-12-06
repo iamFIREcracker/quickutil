@@ -74,3 +74,78 @@ the expansion succeeds."
   "SPR! must work when only LOOPING, and what it depends on, is installed."
   (is (string= "a1b" (looping (spr! "a") (spr! 1 "b"))))
   (is (string= "0123" (looping (dotimes (i 4) (spr! i))))))
+
+(test looping-gethash
+  "GETHASH! must be a place into a hash table LOOPING creates and returns."
+  (let ((table (looping (dolist (x '(a b a c a)) (incf (gethash! x 0))))))
+    (is (hash-table-p table))
+    (is (= 3 (hash-table-count table)))
+    (is (= 3 (gethash 'a table)))
+    (is (= 1 (gethash 'b table)))
+    (is (= 1 (gethash 'c table))))
+  (let ((table (looping (dolist (p '((a 1) (b 2) (a 3)))
+                          (push (second p) (gethash! (first p)))))))
+    (is (equal '(3 1) (gethash 'a table)))
+    (is (equal '(2) (gethash 'b table))))
+  (let ((table (looping (dolist (p '((a 1) (a 1) (a 2)))
+                          (pushnew (second p) (gethash! (first p)))))))
+    (is (equal '(2 1) (gethash 'a table))))
+  (let ((table (looping (dolist (p '((a 1) (b 2) (a 3)))
+                          (or (gethash! (first p))
+                              (setf (gethash! (first p)) (second p)))))))
+    (is (= 1 (gethash 'a table)))
+    (is (= 2 (gethash 'b table)))))
+
+(test looping-gethash-values
+  "GETHASH! must return both values of GETHASH."
+  (looping
+    (is (equal '(nil nil) (multiple-value-list (gethash! 'a))))
+    (is (equal '(0 nil) (multiple-value-list (gethash! 'a 0))))
+    (setf (gethash! 'a) nil)
+    (is (equal '(nil t) (multiple-value-list (gethash! 'a 0))))))
+
+(test looping-gethash-never-called
+  (let ((table (looping (when nil (setf (gethash! 'a) 1)))))
+    (is (hash-table-p table))
+    (is (zerop (hash-table-count table)))))
+
+(test looping-gethash-default-test
+  "Without a :HASH-TABLE clause, the table must have the MAKE-HASH-TABLE
+default test, EQL."
+  (let ((table (looping (dolist (s (list (copy-seq "a") (copy-seq "a")))
+                          (incf (gethash! s 0))))))
+    (is (eq 'eql (hash-table-test table)))
+    (is (= 2 (hash-table-count table)))))
+
+(test looping-gethash-hash-table-clause
+  "The arguments of the :HASH-TABLE clause must be evaluated and passed to
+MAKE-HASH-TABLE."
+  (let ((table (looping (:hash-table :test 'equal)
+                 (dolist (s (list (copy-seq "a") (copy-seq "a") "b"))
+                   (incf (gethash! s 0))))))
+    (is (eq 'equal (hash-table-test table)))
+    (is (= 2 (gethash "a" table)))
+    (is (= 1 (gethash "b" table))))
+  (let* ((test #'equalp)
+         (table (looping (:hash-table :test test :size 7)
+                  (setf (gethash! (vector 1 2)) t))))
+    (is (eq 'equalp (hash-table-test table)))
+    (is (gethash (vector 1 2) table)))
+  (let ((table (looping (:hash-table) (setf (gethash! 'a) 1))))
+    (is (eq 'eql (hash-table-test table)))))
+
+(test looping-gethash-errors
+  (let ((message (looping-expansion-error-message
+                  '(looping (collect! 1) (setf (gethash! 'a) 1)))))
+    (is (and message (search "Cannot use" message)) "~S" message))
+  (dolist (form '((looping (setf (gethash! 'a) 1) (collect! 1))
+                  (looping (incf (gethash! 'a 0)) (sum! 1))))
+    (let ((message (looping-expansion-error-message form)))
+      (is (and message (search "together with GETHASH!" message))
+          "~S signaled ~S" form message)))
+  (let ((message (looping-expansion-error-message
+                  '(looping (:hash-table :test 'equal) (collect! 1)))))
+    (is (and message (search "requires GETHASH!" message)) "~S" message))
+  (let ((message (looping-expansion-error-message
+                  '(looping (:hash-table :test 'equal)))))
+    (is (and message (search "LOOPING body references none of" message)) "~S" message)))
