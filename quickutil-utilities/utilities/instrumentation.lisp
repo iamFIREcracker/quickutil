@@ -55,7 +55,7 @@ Examples:
               :category instrumentation)
   "MACROEXPAND-1 `form` and then PRETTY-PRINT it.
 
-The macro utlimately expands into `form`; this makes it particularly convenient
+The macro ultimately expands into `form`; this makes it particularly convenient
 to wrap an expression with this macro, and see what the expression expands to
 without altering the original behavior.
 "
