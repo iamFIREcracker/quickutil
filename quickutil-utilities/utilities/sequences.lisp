@@ -220,46 +220,54 @@ Also, unlike DOSEQ, DOSEQS does not expand into a LOOP form which means `var1`,
   %%%)
 
 (defutil doeseq (:version (1 . 0)
-                 :depends-on once-only
                  :category sequences)
-  "Executes `body` once for each element of `seq`, with `var` bound to the element,
-and `count` bound to increasing integer values starting from 0.  Then `result`
-is returned.
+  "Execute `body` once for each element of `seq`, a list or a vector, with `var`
+bound to the element and `count` bound to its position, counting up from 0.
+Then return `result`; the values of `count` and `var` are unspecified when
+`result` is evaluated.  `body` is evaluated in an implicit block named NIL,
+and appears once in the expansion.
 
-Note: it's possible to change the count start value by passing in a LIST,
-instad of a symbol, where the first element is the name of count variable, and
-the second is the count start value.
+To count from another value, pass the list `(count start)` in place of
+`count`; `start` is evaluated once, before the iteration begins.
 
-Note: DOESEQ expands to a LOOP form, so `var` can either be a symbol, or a
-lambda-list.
+`var` is a LOOP destructuring pattern: either a symbol, or a tree of symbols
+that destructures each element, where NIL ignores the matching part.
 
 Examples:
 
-    ;; Count starting from 0
+    ;; Count from 0
     (doeseq (i x '(a b c d)) (prin1 i) (princ \" \") (prin1 x) (princ \" \"))
     >> 0 A 1 B 2 C 3 D
     => NIL
 
-    ;; Custom count start 
+    ;; Count from 1
     (doeseq ((i 1) x '(a b c d)) (prin1 i) (princ \" \") (prin1 x) (princ \" \"))
     >> 1 A 2 B 3 C 4 D
     => NIL
+
+    ;; Destructure each element, and return a result
+    (doeseq (i (x nil) #((a 1) (b 2)) 'done) (prin1 i) (princ \" \") (prin1 x) (princ \" \"))
+    >> 0 A 1 B
+    => DONE
 "
   #>%%%>
   (defmacro doeseq ((count var seq &optional (result nil result?)) &body body)
     %%DOC
-    (once-only (seq)
-      (let ((count-var (if (atom count) count (car count)))
-            (count-start (if (atom count) 0 (cadr count))))
-        `(etypecase ,seq
-           (list (loop
-                   :for ,count-var :from ,count-start
-                   :for ,var :in ,seq :do
-                   ,@body
-                   ,@(when result? `(:finally (return ,result)))))
-           (sequence (loop
-                       :for ,count-var :from ,count-start
-                       :for ,var :across ,seq :do
-                       ,@body
-                       ,@(when result? `(:finally (return ,result)))))))))
+    (let ((count-var (if (atom count) count (car count)))
+          (count-start (if (atom count) 0 (cadr count)))
+          (seq$ (gensym "SEQ"))
+          (list-p$ (gensym "LIST-P"))
+          (tail$ (gensym "TAIL"))
+          (index$ (gensym "INDEX")))
+      ;; A single LOOP serves both lists and vectors, so that BODY is expanded
+      ;; once: LIST-P selects between popping TAIL and indexing SEQ.
+      `(loop
+         :with ,seq$ := ,seq
+         :with ,list-p$ := (listp ,seq$)
+         :with ,tail$ := (and ,list-p$ ,seq$)
+         :for ,count-var :from ,count-start
+         :for ,index$ :from 0 :below (length ,seq$)
+         :for ,var := (if ,list-p$ (pop ,tail$) (aref ,seq$ ,index$))
+         :do (progn ,@body)
+         ,@(when result? `(:finally (return ,result))))))
   %%%)
