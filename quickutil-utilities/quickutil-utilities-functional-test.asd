@@ -8,6 +8,7 @@
   :components ((:module tests
                 :serial t
                 :components ((:file "package")
-                             (:file "looping"))))
+                             (:file "looping")
+                             (:file "contents-array"))))
   :perform (asdf:test-op (o c)
              (uiop:symbol-call '#:quickutil-utilities.functional-test '#:run-tests)))

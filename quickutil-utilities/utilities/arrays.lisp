@@ -104,3 +104,48 @@ would be suitable to pass to the `:initial-contents` keyword argument of
                      (row-major-aref array (incf index)))))
         (collect-dimension (array-dimensions array)))))
   %%%)
+
+(defutil contents-array (:version (1 . 0)
+                         :category (arrays sequences))
+  "Return a new array of rank `rank` holding the elements of `contents`, a
+nesting of sequences `rank` levels deep (e.g. a list of strings, for the
+default rank of 2), each element passed through `key`.  Inverse of
+ARRAY-CONTENTS, given the same `rank` and `element-type`, for arrays of rank
+1 or more with no zero dimension.
+
+The dimensions are taken from the length of `contents` and of its first
+element at each level; an empty sequence at some level makes that
+dimension, and every dimension after it, zero.  Signal an error if any
+sequence at a level has a different length.  `element-type` is passed to
+MAKE-ARRAY.
+
+    (contents-array '(\"#.\" \"..\"))
+    => #2A((#\\# #\\.) (#\\. #\\.))
+
+    (contents-array '(\"12\" \"34\") :key #'digit-char-p)
+    => #2A((1 2) (3 4))"
+  #>%%%>
+  (defun contents-array (contents &key (rank 2) (key #'identity) (element-type t))
+    %%DOC
+    (check-type rank (integer 1))
+    (let* ((dimensions (loop :for depth :below rank
+                             :for level := contents
+                               :then (and (plusp (length level)) (elt level 0))
+                             :collect (length level)))
+           (array (make-array dimensions :element-type element-type))
+           (index -1))
+      (labels ((fill-level (level dimensions)
+                 (unless (= (length level) (first dimensions))
+                   (error "CONTENTS-ARRAY: expected a sequence of length ~D, ~
+                           got ~S."
+                          (first dimensions) level))
+                 (map nil (if (rest dimensions)
+                              (lambda (sublevel)
+                                (fill-level sublevel (rest dimensions)))
+                              (lambda (element)
+                                (setf (row-major-aref array (incf index))
+                                      (funcall key element))))
+                      level)))
+        (fill-level contents dimensions))
+      array))
+  %%%)
