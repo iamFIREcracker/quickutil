@@ -9,6 +9,7 @@
                 :serial t
                 :components ((:file "package")
                              (:file "looping")
-                             (:file "contents-array"))))
+                             (:file "contents-array")
+                             (:file "dogrid"))))
   :perform (asdf:test-op (o c)
              (uiop:symbol-call '#:quickutil-utilities.functional-test '#:run-tests)))

@@ -149,3 +149,58 @@ MAKE-ARRAY.
         (fill-level contents dimensions))
       array))
   %%%)
+
+(defutil dogrid (:version (1 . 0)
+                 :category (arrays sequences))
+  "Execute `body` once for each element of `grid`, in row-major order, with
+`row` and `col` bound to its indices and `elt` bound to the element.  Then
+return `result`; `row`, `col` and `elt` are not bound when `result` is
+evaluated.  `body` is evaluated in an implicit block named NIL.
+
+`grid` is either an array of rank 2, or a sequence of sequences, such as a
+list of strings; in the latter case the rows may differ in length.  An
+array of any other rank signals an error (a vector is treated as a sequence
+of rows).
+
+`row`, `col` and `elt` must be symbols: unlike DOESEQ, `elt` cannot be a
+lambda list, because `body` is expanded once, inside a local function.
+
+    (dogrid (i j ch '(\"#.\" \".#\"))
+      (when (char= ch #\\#) (print (list i j))))
+    >> (0 0)
+    >> (1 1)
+    => NIL"
+  #>%%%>
+  (defmacro dogrid ((row col elt grid &optional (result nil result?)) &body body)
+    %%DOC
+    (let ((grid$ (gensym "GRID"))
+          (visit$ (gensym "VISIT"))
+          (row-index$ (gensym "ROW-INDEX"))
+          (col-index$ (gensym "COL-INDEX"))
+          (row-sequence$ (gensym "ROW-SEQUENCE"))
+          (element$ (gensym "ELEMENT")))
+      `(block nil
+         (let ((,grid$ ,grid))
+           (flet ((,visit$ (,row ,col ,elt)
+                    (declare (ignorable ,row ,col ,elt))
+                    ,@body))
+             (if (and (arrayp ,grid$) (/= (array-rank ,grid$) 1))
+                 (progn
+                   (unless (= (array-rank ,grid$) 2)
+                     (error "DOGRID: expected an array of rank 2, got one of rank ~D."
+                            (array-rank ,grid$)))
+                   (dotimes (,row-index$ (array-dimension ,grid$ 0))
+                     (dotimes (,col-index$ (array-dimension ,grid$ 1))
+                       (,visit$ ,row-index$ ,col-index$
+                                (aref ,grid$ ,row-index$ ,col-index$)))))
+                 (let ((,row-index$ 0))
+                   (map nil (lambda (,row-sequence$)
+                              (let ((,col-index$ 0))
+                                (map nil (lambda (,element$)
+                                           (,visit$ ,row-index$ ,col-index$ ,element$)
+                                           (incf ,col-index$))
+                                     ,row-sequence$))
+                              (incf ,row-index$))
+                        ,grid$)))))
+         ,@(when result? `(,result)))))
+  %%%)
