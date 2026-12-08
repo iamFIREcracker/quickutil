@@ -204,3 +204,41 @@ lambda list, because `body` is expanded once, inside a local function.
                         ,grid$)))))
          ,@(when result? `(,result)))))
   %%%)
+
+(defutil rotate-array-clockwise (:version (1 . 0)
+                                 :category arrays)
+  "Return a fresh array holding the elements of `array`, an array of rank
+2, rotated `turns` quarter turns clockwise.  `turns` is an integer, taken
+modulo 4; a negative `turns` rotates counter-clockwise.  An array of
+dimensions (ROWS COLS) becomes one of dimensions (COLS ROWS) when `turns` is
+odd.
+
+The result is a simple array with the same element type as `array`, and it
+is a fresh copy even when `turns` is a multiple of 4.  Signal a TYPE-ERROR
+if `array` is not an array of rank 2, or `turns` is not an integer.
+
+    (rotate-array-clockwise #2A((1 2 3) (4 5 6)))
+    => #2A((4 1) (5 2) (6 3))
+
+    (rotate-array-clockwise #2A((1 2 3) (4 5 6)) -1)
+    => #2A((3 6) (2 5) (1 4))"
+  #>%%%>
+  (defun rotate-array-clockwise (array &optional (turns 1))
+    %%DOC
+    (check-type array (array * (* *)))
+    (check-type turns integer)
+    (destructuring-bind (rows cols) (array-dimensions array)
+      (let* ((turns (mod turns 4))
+             (result (make-array (if (evenp turns)
+                                     (list rows cols)
+                                     (list cols rows))
+                                 :element-type (array-element-type array))))
+        (dotimes (row rows result)
+          (dotimes (col cols)
+            (let ((element (aref array row col)))
+              (ecase turns
+                (0 (setf (aref result row col) element))
+                (1 (setf (aref result col (- rows 1 row)) element))
+                (2 (setf (aref result (- rows 1 row) (- cols 1 col)) element))
+                (3 (setf (aref result (- cols 1 col) row) element)))))))))
+  %%%)

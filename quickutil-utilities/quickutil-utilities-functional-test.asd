@@ -11,6 +11,7 @@
                              (:file "looping")
                              (:file "contents-array")
                              (:file "dogrid")
+                             (:file "rotate-array-clockwise")
                              (:file "doeseq")
                              (:file "doseq"))))
   :perform (asdf:test-op (o c)
