@@ -242,3 +242,29 @@ if `array` is not an array of rank 2, or `turns` is not an integer.
                 (2 (setf (aref result (- rows 1 row) (- cols 1 col)) element))
                 (3 (setf (aref result (- cols 1 col) row) element)))))))))
   %%%)
+
+(defutil reverse-array-column-order (:version (1 . 0)
+                                     :category arrays)
+  "Return a fresh array holding the elements of `array`, an array of rank
+2, with the order of its columns reversed: column J of `array` becomes
+column COLS-1-J of the result, where COLS is the number of columns.  The
+rows keep their order, and so do the elements within each column; the
+result is the left-right mirror image of `array`.
+
+The result is a simple array with the same dimensions and element type as
+`array`.  Signal a TYPE-ERROR if `array` is not an array of rank 2.
+
+    (reverse-array-column-order #2A((1 2 3) (4 5 6)))
+    => #2A((3 2 1) (6 5 4))"
+  #>%%%>
+  (defun reverse-array-column-order (array)
+    %%DOC
+    (check-type array (array * (* *)))
+    (destructuring-bind (rows cols) (array-dimensions array)
+      (let ((result (make-array (list rows cols)
+                                :element-type (array-element-type array))))
+        (dotimes (row rows result)
+          (dotimes (col cols)
+            (setf (aref result row (- cols 1 col))
+                  (aref array row col)))))))
+  %%%)

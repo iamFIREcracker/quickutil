@@ -12,6 +12,7 @@
                              (:file "contents-array")
                              (:file "dogrid")
                              (:file "rotate-array-clockwise")
+                             (:file "reverse-array-column-order")
                              (:file "doeseq")
                              (:file "doseq"))))
   :perform (asdf:test-op (o c)
