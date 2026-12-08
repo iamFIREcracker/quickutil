@@ -14,6 +14,7 @@
                              (:file "rotate-array-clockwise")
                              (:file "reverse-array-column-order")
                              (:file "array-orientations")
+                             (:file "lexicographic-predicate")
                              (:file "doeseq")
                              (:file "doseq"))))
   :perform (asdf:test-op (o c)
