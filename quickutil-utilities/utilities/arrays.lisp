@@ -268,3 +268,31 @@ The result is a simple array with the same dimensions and element type as
             (setf (aref result row (- cols 1 col))
                   (aref array row col)))))))
   %%%)
+
+(defutil array-orientations (:version (1 . 0)
+                             :depends-on (rotate-array-clockwise
+                                          reverse-array-column-order)
+                             :category arrays)
+  "Return a list of the eight orientations of `array`, an array of rank 2:
+the four rotations and the four reflections of the square.  Each is a fresh
+array, in this order: `array` rotated 0, 1, 2 and 3 quarter turns
+clockwise, then the same four with their column order reversed.  The first
+element is therefore a copy of `array`.
+
+The list always holds eight arrays: when `array` is symmetric, some of them
+are EQUALP to each other.  When `array` is not square, the arrays alternate
+between the dimensions (ROWS COLS) and (COLS ROWS).  Each has the element
+type of `array`.  Signal a TYPE-ERROR if `array` is not an array of rank 2.
+
+    (array-orientations #2A((1 2) (3 4)))
+    => (#2A((1 2) (3 4)) #2A((3 1) (4 2)) #2A((4 3) (2 1)) #2A((2 4) (1 3))
+        #2A((2 1) (4 3)) #2A((1 3) (2 4)) #2A((3 4) (1 2)) #2A((4 2) (3 1)))"
+  #>%%%>
+  (defun array-orientations (array)
+    %%DOC
+    (check-type array (array * (* *)))
+    (let ((rotations (loop :for turns :below 4
+                           :collect (rotate-array-clockwise array turns))))
+      (append rotations
+              (mapcar #'reverse-array-column-order rotations))))
+  %%%)
