@@ -889,3 +889,72 @@ Notes:
                 (block when-not-seen-or-better
                   ,@body))))))))
   %%%)
+
+(defutil memoizing (:version (1 . 0)
+                    :compilation-depends-on (with-gensyms)
+                    :category (language))
+  "Evaluates `body` at most once per key, caching its primary value in the
+hash table `table`.
+
+`table` is a form evaluated exactly once, yielding a hash table supplied by the
+caller, who thereby controls the lifetime of the cache and may share one table
+among several MEMOIZING forms, telling them apart with tag key parts.
+`key-parts` are forms evaluated exactly once, from left to right, after
+`table`. The cache key is:
+
+- with exactly one key part, the value of that key part itself (no list is
+allocated);
+- with zero key parts, or with two or more, the list of their values (NIL
+when there are none).
+
+When the key is present in `table` (as reported by the second value of
+GETHASH, so a cached NIL counts), its value is returned and `body` is not
+evaluated. Otherwise `body` is evaluated as an implicit PROGN, and its primary
+value is stored under the key and returned. Only the primary value is cached,
+and MEMOIZING always returns exactly one value. `body` is not wrapped in any
+BLOCK, so RETURN and RETURN-FROM inside it reach the blocks of the caller.
+
+`table` must use EQUAL or EQUALP whenever there are several key parts, or the
+single key is a string, a list or a vector. A single symbol works with any
+table; a single number or character needs EQL or stronger (the default of
+MAKE-HASH-TABLE), since numbers and characters of equal value need not be EQ.
+Several key parts with an EQ or EQL table signal an ERROR, because a freshly
+consed list key could never be found again.
+
+Caveat: within a shared table, a single list-valued key collides with a key
+of several parts having the same elements, so `(memoizing (table '(1 2)) ...)`
+and `(memoizing (table 1 2) ...)` share one entry.
+
+Example, combined with RECURSIVELY, with a fresh table per top-level call:
+
+    (defun fibonacci (n)
+      (let ((table (make-hash-table)))
+        (recursively ((n n))
+          (memoizing (table n)
+            (if (< n 2)
+                n
+                (+ (recur (- n 1)) (recur (- n 2))))))))"
+  #>%%%>
+  (defmacro memoizing ((table &rest key-parts) &body body)
+    %%DOC
+    (with-gensyms (table$ key$ value$ presentp)
+      `(let* ((,table$ ,table)
+              (,key$ ,(if (= (length key-parts) 1)
+                          (first key-parts)
+                          `(list ,@key-parts))))
+         ,@(when (> (length key-parts) 1)
+             `((when (member (hash-table-test ,table$)
+                             (load-time-value
+                              (list 'eq 'eql #'eq #'eql
+                                    (hash-table-test (make-hash-table :test 'eq))
+                                    (hash-table-test (make-hash-table :test 'eql)))))
+                 (error "MEMOIZING: a key of several parts requires a hash ~
+                         table whose test is EQUAL or EQUALP, but the test ~
+                         is ~S."
+                        (hash-table-test ,table$)))))
+         (multiple-value-bind (,value$ ,presentp) (gethash ,key$ ,table$)
+           (if ,presentp
+               ,value$
+               (setf (gethash ,key$ ,table$)
+                     (progn ,@body)))))))
+  %%%)
