@@ -286,7 +286,30 @@ Operators, each with the initial value of the result:
 
       (looping (:hash-table :test 'equal :size 100) ...)
 
-    The clause is permitted only when `body` references GETHASH!.
+    The clause is permitted only when `body` references GETHASH! or
+    CYCLE!.  With CYCLE!, the table's test is EQUAL unless the clause
+    gives a :TEST.
+
+  (CYCLE! key)                                             Initial value: NIL
+    Call once per step, on the state before advancing it, starting with
+    the initial state; steps are numbered from 0.  If `key` was given at
+    an earlier step `start`, return (start length index) from LOOPING at
+    once, where `index` is the current step and `length` is
+    (- index start).  Otherwise record `key` and return the step number.
+    If `body` finishes without a repeat, the result is NIL.
+    When LOOPING returns (start length index), the state after `start`
+    steps equals the state after `index` steps, and variables the body
+    updates hold the state after `index` steps; to reach the state after
+    `target` steps, `target` not less than `index`, advance
+    (MOD (- target index) length) more steps.  This holds only if equal
+    keys imply equal next keys: a key that does not capture everything
+    that determines the future can repeat by chance.
+    Keys are compared with EQUAL, or with the :TEST of a :HASH-TABLE
+    clause (see GETHASH!).  They are stored, not copied: never modify a
+    key after passing it.  They must also hash well under the test: on
+    SBCL the EQUAL hash of a list looks at its first 4 elements only, and
+    that of a non-string array ignores its contents; strings are good
+    keys.
 
 COLLECT! and APPEND! may be used together; every other operator must be the
 only one in `body`.  Combining others signals an error at macroexpansion
@@ -329,6 +352,25 @@ Examples:
       (incf (gethash! word 0))))
   =>
   #<HASH-TABLE :TEST EQUAL :COUNT 2> ; \"a\" => 2, \"b\" => 1
+
+  (looping
+    (do ((x 0 (mod (1+ (* x x)) 11)))  ; 0 1 2 5 4 6 4 ...
+        (nil)
+      (cycle! x)))
+  =>
+  (4 2 6)
+
+  (let ((x 0))
+    (destructuring-bind (start length index)
+        (looping
+          (loop (cycle! x)
+                (setf x (mod (1+ (* x x)) 11))))
+      (declare (ignore start))
+      (dotimes (i (mod (- 1000000001 index) length))
+        (setf x (mod (1+ (* x x)) 11)))
+      x))
+  =>
+  6
   "
   #>%%%>
   (defparameter *looping-reduce-keywords*  '(collect! append!
@@ -342,7 +384,8 @@ Examples:
                                              never!
                                              thereis!
                                              spr!
-                                             gethash!))
+                                             gethash!
+                                             cycle!))
 
   (defun %extract-reduce-keywords (body)
     "Walk `body` and collect any symbol that matches any of the keywords inside
@@ -388,7 +431,9 @@ E.g. COLLECT! is compatible with APPEND!, but not with SUM!"
                (spr! (aif (find 'spr! rest :test-not 'eq)
                        (error "Cannot use ~A together with ~A" it k)))
                (gethash! (aif (find 'gethash! rest :test-not 'eq)
-                           (error "Cannot use ~A together with ~A" it k))))))
+                           (error "Cannot use ~A together with ~A" it k)))
+               (cycle! (aif (find 'cycle! rest :test-not 'eq)
+                         (error "Cannot use ~A together with ~A" it k))))))
       (loop for (k . rest) on keywords do (incompatible-keyword! k rest))))
 
   (defun %initialize-result (keywords hash-table-arguments)
@@ -404,7 +449,8 @@ E.g. COLLECT! is compatible with APPEND!, but not with SUM!"
       (always! t)
       (never! t)
       (thereis! nil)
-      (spr! "")))
+      (spr! "")
+      (cycle! nil)))
 
   (defgeneric %expand-keyword-into-label (k result result-aux last seen short-circuit-tag)
     (:method ((k (eql 'collect!)) result result-aux last seen short-circuit-tag)
@@ -478,6 +524,17 @@ the hash table bound to `result`"
     `(,(intern "GETHASH!") (key &optional default)
        (list 'gethash key ',result default)))
 
+  (defun %expand-cycle!-into-label (table step short-circuit-tag)
+    "Return the LABELS binding of CYCLE!, which records each key in the hash
+table bound to `table` under the step number bound to `step`, and throws
+(start length index) to `short-circuit-tag` when a key repeats"
+    `(,(intern "CYCLE!") (key)
+       (multiple-value-bind (start foundp) (gethash key ,table)
+         (if foundp
+           (throw ',short-circuit-tag (list start (- ,step start) ,step))
+           (prog1 (setf (gethash key ,table) ,step)
+             (incf ,step))))))
+
   (defmacro looping (&body body)
     %%DOC
     (let* ((hash-table-clause (and (consp (first body))
@@ -489,18 +546,29 @@ the hash table bound to `result`"
                 nested LOOPING forms and macro expansions are not examined."
                *looping-reduce-keywords*))
       (%assert-compatible-reduce-keywords keywords)
-      (when (and hash-table-clause (not (eq (car keywords) 'gethash!)))
-        (error "LOOPING clause ~S requires GETHASH!, but body references ~A."
+      (when (and hash-table-clause
+                 (not (member (car keywords) '(gethash! cycle!))))
+        (error "LOOPING clause ~S requires GETHASH! or CYCLE!, but body references ~A."
                hash-table-clause (car keywords)))
-      (with-gensyms (short-circuit-tag result result-aux last seen)
-        (let* ((labels (mapcar (lambda (k) (%expand-keyword-into-label k result result-aux last seen short-circuit-tag))
-                               (remove 'gethash! keywords)))
-               (form `(labels (,@labels)
+      (with-gensyms (short-circuit-tag result result-aux last seen
+                     cycle-table cycle-step)
+        (let* ((cyclep (member 'cycle! keywords))
+               (labels (mapcar (lambda (k) (%expand-keyword-into-label k result result-aux last seen short-circuit-tag))
+                               (remove 'cycle! (remove 'gethash! keywords))))
+               (form `(labels (,@labels
+                               ,@(when cyclep
+                                   (list (%expand-cycle!-into-label
+                                          cycle-table cycle-step short-circuit-tag))))
                         (catch ',short-circuit-tag
                           ,@body
                           ,result))))
           (when (member 'gethash! keywords)
             (setf form `(macrolet (,(%expand-gethash!-into-macro result))
+                          ,form)))
+          (when cyclep
+            (setf form `(let ((,cycle-table (make-hash-table ,@(rest hash-table-clause)
+                                                             :test 'equal))
+                              (,cycle-step 0))
                           ,form)))
           `(let* ((,result ,(%initialize-result keywords (rest hash-table-clause)))
                   (,result-aux nil)

@@ -149,3 +149,107 @@ MAKE-HASH-TABLE."
   (let ((message (looping-expansion-error-message
                   '(looping (:hash-table :test 'equal)))))
     (is (and message (search "LOOPING body references none of" message)) "~S" message)))
+
+(defun looping-cycle-step (x)
+  "Advance X along the sequence 0 1 2 5 4 6 4 6 ..., whose transient has
+length 4 and whose period is 2."
+  (mod (1+ (* x x)) 11))
+
+(test looping-cycle-docstring-examples
+  (is (equal '(4 2 6)
+             (looping
+               (do ((x 0 (mod (1+ (* x x)) 11)))
+                   (nil)
+                 (cycle! x)))))
+  (is (= 6
+         (let ((x 0))
+           (destructuring-bind (start length index)
+               (looping
+                 (loop (cycle! x)
+                       (setf x (mod (1+ (* x x)) 11))))
+             (declare (ignore start))
+             (dotimes (i (mod (- 1000000001 index) length))
+               (declare (ignorable i))
+               (setf x (mod (1+ (* x x)) 11)))
+             x)))))
+
+(test looping-cycle-fixed-point
+  (is (equal '(0 1 1) (looping (cycle! 'a) (cycle! 'a)))))
+
+(test looping-cycle-no-repeat
+  (is (null (looping (dolist (x '(a b c)) (cycle! x))))))
+
+(test looping-cycle-returns-step-index
+  (looping
+    (is (= 0 (cycle! 'a)))
+    (is (= 1 (cycle! 'b)))
+    (is (= 2 (cycle! 'c)))))
+
+(test looping-cycle-default-test
+  "Keys must be compared with EQUAL, without a :HASH-TABLE clause and with a
+clause that gives no :TEST."
+  (is (equal '(0 1 1) (looping (cycle! (list 1 2)) (cycle! (list 1 2)))))
+  (is (equal '(0 1 1) (looping (:hash-table :size 10)
+                        (cycle! (list 1 2))
+                        (cycle! (list 1 2))))))
+
+(test looping-cycle-hash-table-clause-test
+  "The :TEST of the :HASH-TABLE clause must take precedence over EQUAL."
+  (is (equal '(0 1 1) (looping (:hash-table :test 'equalp)
+                        (cycle! (copy-seq "ab"))
+                        (cycle! (copy-seq "AB"))))))
+
+(test looping-cycle-state-modified-in-place
+  "A state modified in place must be usable through a fresh key derived from it."
+  (let ((v (vector 1 2 3)))
+    (is (equal '(0 3 3)
+               (looping
+                 (loop (cycle! (coerce v 'list))
+                       (let ((e (aref v 0)))
+                         (replace v v :start2 1)
+                         (setf (aref v 2) e))))))
+    (is (equalp #(1 2 3) v))))
+
+(test looping-cycle-jump-ahead
+  "Advancing (MOD (- target index) length) steps from the returned state must
+reach the state after `target` steps."
+  (loop for (target expected) in '((6 4) (7 6) (10 4) (1000000000 4) (1000000001 6))
+        do (let ((x 0))
+             (destructuring-bind (start length index)
+                 (looping
+                   (loop (cycle! x)
+                         (setf x (looping-cycle-step x))))
+               (is (equal '(4 2 6) (list start length index)))
+               (is (= 4 x))
+               (loop repeat (mod (- target index) length)
+                     do (setf x (looping-cycle-step x)))
+               (is (= expected x) "target ~D: expected ~D, got ~D"
+                   target expected x)))))
+
+(test looping-cycle-errors
+  (let ((message (looping-expansion-error-message
+                  '(looping (cycle! 1) (sum! 1)))))
+    (is (and message (search "Cannot use" message) (search "together with" message))
+        "~S" message))
+  (let ((message (looping-expansion-error-message
+                  '(looping (:hash-table :test 'equal) (sum! 1)))))
+    (is (and message (search "requires GETHASH! or CYCLE!" message)) "~S" message)))
+
+(test looping-cycle-nested
+  "A nested LOOPING that uses CYCLE! must not count for the outer form."
+  (let ((message (looping-expansion-error-message
+                  '(looping (looping (cycle! 1))))))
+    (is (and message (search "LOOPING body references none of" message)) "~S" message))
+  (is (equal '((0 1 1))
+             (looping (collect! (looping (cycle! 'a) (cycle! 'a)))))))
+
+(test looping-cycle-early-exit
+  "The throw must happen before the rest of the body runs, so a counter
+incremented after CYCLE! equals the returned index."
+  (let ((counter 0))
+    (destructuring-bind (start length index)
+        (looping
+          (loop (cycle! (mod counter 3))
+                (incf counter)))
+      (declare (ignore start length))
+      (is (= index counter)))))
